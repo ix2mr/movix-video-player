@@ -54,8 +54,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
   Duration _duration = Duration.zero;
   double _playbackSpeed = 1.0;
   AspectRatioMode _aspectRatio = AspectRatioMode.fit;
+  RotationMode _rotationMode = RotationMode.autoSensor;
   bool _isLocked = false;
-  bool _isLandscape = true;
   bool _cinemaMode = false;
   bool _controlsVisible = true;
 
@@ -98,6 +98,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     _currentVideo = widget.video;
     _currentIndex = widget.initialIndex;
     _aspectRatio = settings.defaultAspectRatio;
+    _rotationMode = settings.defaultRotationMode;
     _cinemaMode = settings.cinemaModeDefault;
     _subtitleSettings = settings.subtitleSettings;
 
@@ -127,11 +128,125 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
 
   Future<void> _enterFullscreen() async {
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    await SystemChrome.setPreferredOrientations([
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-      DeviceOrientation.portraitUp,
-    ]);
+    await _applyRotationMode(_rotationMode, showToast: false);
+  }
+
+  Future<void> _applyRotationMode(
+    RotationMode mode, {
+    bool showToast = true,
+  }) async {
+    setState(() => _rotationMode = mode);
+    switch (mode) {
+      case RotationMode.autoSensor:
+        await SystemChrome.setPreferredOrientations([
+          DeviceOrientation.portraitUp,
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ]);
+        break;
+      case RotationMode.landscape:
+        await SystemChrome.setPreferredOrientations([
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ]);
+        break;
+      case RotationMode.reverseLandscape:
+        await SystemChrome.setPreferredOrientations([
+          DeviceOrientation.landscapeRight,
+        ]);
+        break;
+      case RotationMode.portrait:
+        await SystemChrome.setPreferredOrientations([
+          DeviceOrientation.portraitUp,
+        ]);
+        break;
+    }
+    if (showToast && mounted) {
+      final l10n = AppLocalizations.of(context);
+      _showHud(
+        _rotationIcon(mode),
+        _rotationLabel(l10n, mode),
+      );
+    }
+  }
+
+  void _quickFlipRotation() {
+    // MX Player-style 1-tap instant flip between Portrait and Landscape
+    final currentOrientation = MediaQuery.of(context).orientation;
+    if (currentOrientation == Orientation.portrait) {
+      _applyRotationMode(RotationMode.landscape);
+    } else {
+      _applyRotationMode(RotationMode.portrait);
+    }
+    _scheduleHideControls();
+  }
+
+  IconData _rotationIcon(RotationMode mode) {
+    switch (mode) {
+      case RotationMode.autoSensor:
+        return Icons.screen_rotation_rounded;
+      case RotationMode.landscape:
+      case RotationMode.reverseLandscape:
+        return Icons.stay_current_landscape_rounded;
+      case RotationMode.portrait:
+        return Icons.stay_current_portrait_rounded;
+    }
+  }
+
+  String _rotationLabel(AppLocalizations l10n, RotationMode mode) {
+    switch (mode) {
+      case RotationMode.autoSensor:
+        return l10n.t('rotation_auto');
+      case RotationMode.landscape:
+        return l10n.t('rotation_landscape');
+      case RotationMode.reverseLandscape:
+        return l10n.t('rotation_reverse_landscape');
+      case RotationMode.portrait:
+        return l10n.t('rotation_portrait');
+    }
+  }
+
+  void _showRotationModeSheet() {
+    final l10n = AppLocalizations.of(context);
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                l10n.t('screen_rotation'),
+                style:
+                    const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 10),
+              for (final mode in RotationMode.values)
+                ListTile(
+                  dense: true,
+                  leading: Icon(
+                    _rotationIcon(mode),
+                    color: _rotationMode == mode
+                        ? MovixColors.accentCrimson
+                        : MovixColors.textSecondary,
+                  ),
+                  title: Text(_rotationLabel(l10n, mode)),
+                  trailing: _rotationMode == mode
+                      ? const Icon(Icons.check_rounded,
+                          color: MovixColors.accentCrimson)
+                      : null,
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _applyRotationMode(mode);
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _initSystemControls() async {
@@ -380,20 +495,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
           setState(() => _sleepMinutesRemaining = null);
         }
       });
-    }
-  }
-
-  void _toggleOrientation() {
-    setState(() => _isLandscape = !_isLandscape);
-    if (_isLandscape) {
-      SystemChrome.setPreferredOrientations([
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
-    } else {
-      SystemChrome.setPreferredOrientations([
-        DeviceOrientation.portraitUp,
-      ]);
     }
   }
 
@@ -883,75 +984,112 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
               ),
             ),
 
-            // --- CENTER TRANSPORT CONTROLS ---
+            // --- CENTER TRANSPORT CONTROLS + MX-STYLE FLOATING ROTATE BUTTON ---
             Expanded(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              child: Stack(
                 children: [
-                  if (widget.playlist.length > 1)
-                    IconButton(
-                      iconSize: 30,
-                      color: _currentIndex > 0 ? Colors.white : Colors.white30,
-                      icon: const Icon(Icons.skip_previous_rounded),
-                      onPressed: _currentIndex > 0
-                          ? () => _playIndex(_currentIndex - 1)
-                          : null,
-                    ),
-                  const SizedBox(width: 8),
-                  IconButton(
-                    iconSize: 38,
-                    color: Colors.white,
-                    icon: const Icon(Icons.replay_10_rounded),
-                    onPressed: () => _seekRelative(-10),
-                  ),
-                  const SizedBox(width: 22),
-                  GestureDetector(
-                    onTap: () {
-                      _player.playOrPause();
-                      _scheduleHideControls();
-                    },
-                    child: Container(
-                      width: 68,
-                      height: 68,
-                      decoration: BoxDecoration(
-                        gradient: MovixColors.brandGradient,
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: MovixColors.accentCrimson
-                                .withValues(alpha: 0.45),
-                            blurRadius: 20,
+                  Center(
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (widget.playlist.length > 1)
+                          IconButton(
+                            iconSize: 30,
+                            color: _currentIndex > 0
+                                ? Colors.white
+                                : Colors.white30,
+                            icon: const Icon(Icons.skip_previous_rounded),
+                            onPressed: _currentIndex > 0
+                                ? () => _playIndex(_currentIndex - 1)
+                                : null,
                           ),
-                        ],
-                      ),
-                      child: Icon(
-                        _isPlaying
-                            ? Icons.pause_rounded
-                            : Icons.play_arrow_rounded,
-                        color: Colors.white,
-                        size: 40,
+                        const SizedBox(width: 8),
+                        IconButton(
+                          iconSize: 38,
+                          color: Colors.white,
+                          icon: const Icon(Icons.replay_10_rounded),
+                          onPressed: () => _seekRelative(-10),
+                        ),
+                        const SizedBox(width: 22),
+                        GestureDetector(
+                          onTap: () {
+                            _player.playOrPause();
+                            _scheduleHideControls();
+                          },
+                          child: Container(
+                            width: 68,
+                            height: 68,
+                            decoration: BoxDecoration(
+                              gradient: MovixColors.brandGradient,
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: MovixColors.accentCrimson
+                                      .withValues(alpha: 0.45),
+                                  blurRadius: 20,
+                                ),
+                              ],
+                            ),
+                            child: Icon(
+                              _isPlaying
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                              color: Colors.white,
+                              size: 40,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 22),
+                        IconButton(
+                          iconSize: 38,
+                          color: Colors.white,
+                          icon: const Icon(Icons.forward_10_rounded),
+                          onPressed: () => _seekRelative(10),
+                        ),
+                        const SizedBox(width: 8),
+                        if (widget.playlist.length > 1)
+                          IconButton(
+                            iconSize: 30,
+                            color: _currentIndex + 1 < widget.playlist.length
+                                ? Colors.white
+                                : Colors.white30,
+                            icon: const Icon(Icons.skip_next_rounded),
+                            onPressed: _currentIndex + 1 < widget.playlist.length
+                                ? () => _playIndex(_currentIndex + 1)
+                                : null,
+                          ),
+                      ],
+                    ),
+                  ),
+                  // Floating MX Player-style Quick Rotate Button (Tap = flip, Hold = modes)
+                  Positioned(
+                    left: 16,
+                    bottom: 8,
+                    child: Tooltip(
+                      message: l10n.t('rotation_hint'),
+                      child: Material(
+                        color: Colors.black.withValues(alpha: 0.58),
+                        shape: const CircleBorder(
+                          side: BorderSide(color: Colors.white24, width: 1),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: _quickFlipRotation,
+                          onLongPress: _showRotationModeSheet,
+                          child: Padding(
+                            padding: const EdgeInsets.all(11),
+                            child: Icon(
+                              _rotationIcon(_rotationMode),
+                              color: _rotationMode == RotationMode.autoSensor
+                                  ? Colors.white
+                                  : MovixColors.accentAmber,
+                              size: 22,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 22),
-                  IconButton(
-                    iconSize: 38,
-                    color: Colors.white,
-                    icon: const Icon(Icons.forward_10_rounded),
-                    onPressed: () => _seekRelative(10),
-                  ),
-                  const SizedBox(width: 8),
-                  if (widget.playlist.length > 1)
-                    IconButton(
-                      iconSize: 30,
-                      color: _currentIndex + 1 < widget.playlist.length
-                          ? Colors.white
-                          : Colors.white30,
-                      icon: const Icon(Icons.skip_next_rounded),
-                      onPressed: _currentIndex + 1 < widget.playlist.length
-                          ? () => _playIndex(_currentIndex + 1)
-                          : null,
-                    ),
                 ],
               ),
             ),
@@ -1037,9 +1175,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                             onTap: _cycleAspectRatio,
                           ),
                           _bottomAction(
-                            icon: Icons.screen_rotation_rounded,
-                            label: _isLandscape ? '16:9' : '9:16',
-                            onTap: _toggleOrientation,
+                            icon: _rotationIcon(_rotationMode),
+                            label: _rotationLabel(l10n, _rotationMode),
+                            onTap: _showRotationModeSheet,
                           ),
                         ],
                       ),

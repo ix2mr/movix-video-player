@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/localization/app_localizations.dart';
+import '../../core/platform/movix_native_bridge.dart';
 import '../../core/theme/movix_theme.dart';
+import '../../domain/entities/video_item.dart';
 import '../providers/app_providers.dart';
 import '../widgets/movix_logo.dart';
 import 'all_videos_screen.dart';
@@ -10,15 +14,45 @@ import 'continue_watching_screen.dart';
 import 'favorites_screen.dart';
 import 'folders_screen.dart';
 import 'home_screen.dart';
+import 'player/video_player_screen.dart';
 import 'playlists_screen.dart';
 import 'recently_added_screen.dart';
 import 'settings_screen.dart';
 
-class MainShellScreen extends ConsumerWidget {
+class MainShellScreen extends ConsumerStatefulWidget {
   const MainShellScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MainShellScreen> createState() => _MainShellScreenState();
+}
+
+class _MainShellScreenState extends ConsumerState<MainShellScreen> {
+  StreamSubscription<VideoItem>? _intentSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _intentSub = MovixNativeBridge.incomingVideoEvents.listen(
+      (video) {
+        if (!mounted) return;
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => VideoPlayerScreen(video: video),
+          ),
+        );
+      },
+      onError: (_) {},
+    );
+  }
+
+  @override
+  void dispose() {
+    _intentSub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final currentIndex = ref.watch(currentSectionIndexProvider);
 
@@ -26,15 +60,6 @@ class MainShellScreen extends ConsumerWidget {
       ref.read(currentSectionIndexProvider.notifier).state = idx;
     }
 
-    // All 8 required sections:
-    // 0: Home
-    // 1: All Videos
-    // 2: Folders
-    // 3: Continue Watching
-    // 4: Favorites (includes Watch Later)
-    // 5: Playlists
-    // 6: Recently Added
-    // 7: Settings
     final screens = [
       HomeScreen(onNavigateSection: selectSection),
       const AllVideosScreen(),
@@ -46,8 +71,6 @@ class MainShellScreen extends ConsumerWidget {
       const SettingsScreen(),
     ];
 
-    // Primary 5 bottom bar destinations map directly to top sections,
-    // while the Drawer + Home Quick Hub give instant 1-tap access to all 8 sections.
     int navBarIndex;
     switch (currentIndex) {
       case 0:

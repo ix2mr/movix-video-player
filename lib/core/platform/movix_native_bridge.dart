@@ -6,6 +6,30 @@ class MovixNativeBridge {
   static const MethodChannel _channel = MethodChannel('com.movix.player/native');
   static const EventChannel _headsetChannel =
       EventChannel('com.movix.player/headset');
+  static const EventChannel _intentChannel =
+      EventChannel('com.movix.player/intents');
+
+  static Future<VideoItem?> getInitialOpenedVideo() async {
+    try {
+      final raw =
+          await _channel.invokeMethod<dynamic>('getInitialOpenedVideo');
+      if (raw is Map<dynamic, dynamic>) {
+        final item = VideoItem.fromNativeMap(raw);
+        if (item.path.isNotEmpty) return item;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Stream<VideoItem> get incomingVideoEvents {
+    return _intentChannel
+        .receiveBroadcastStream()
+        .where((event) => event is Map<dynamic, dynamic>)
+        .map((event) => VideoItem.fromNativeMap(event as Map<dynamic, dynamic>))
+        .where((item) => item.path.isNotEmpty);
+  }
 
   static Future<bool> hasStoragePermission() async {
     try {

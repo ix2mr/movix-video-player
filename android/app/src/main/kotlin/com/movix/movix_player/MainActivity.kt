@@ -11,10 +11,13 @@ import android.graphics.Bitmap
 import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.media.ThumbnailUtils
+import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Rational
 import android.util.Size
@@ -34,6 +37,7 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val NATIVE_CHANNEL = "com.movix.player/native"
         private const val HEADSET_CHANNEL = "com.movix.player/headset"
+        private const val INTENT_CHANNEL = "com.movix.player/intents"
         private const val PERMISSION_REQ_CODE = 9042
     }
 
@@ -41,12 +45,32 @@ class MainActivity : FlutterActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingPermissionResult: MethodChannel.Result? = null
     private var headsetSink: EventChannel.EventSink? = null
+    private var intentSink: EventChannel.EventSink? = null
     private var noisyReceiverRegistered = false
+    private var initialExternalVideo: Map<String, Any?>? = null
 
     private val becomingNoisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
                 mainHandler.post { headsetSink?.success("disconnected") }
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        initialExternalVideo = extractExternalVideoFromIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val externalVideo = extractExternalVideoFromIntent(intent)
+        if (externalVideo != null) {
+            if (intentSink != null) {
+                mainHandler.post { intentSink?.success(externalVideo) }
+            } else {
+                initialExternalVideo = externalVideo
             }
         }
     }
@@ -57,6 +81,11 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, NATIVE_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "getInitialOpenedVideo" -> {
+                        val data = initialExternalVideo
+                        initialExternalVideo = null
+                        result.success(data)
+                    }
                     "hasStoragePermission" -> {
                         result.success(hasVideoPermission())
                     }
@@ -171,6 +200,125 @@ class MainActivity : FlutterActivity() {
                     }
                 }
             })
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, INTENT_CHANNEL)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    intentSink = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    intentSink = null
+                }
+            })
+    }
+
+    private fun extractExternalVideoFromIntent(intent: Intent?): Map<String, Any?>? {
+        if (intent == null) return null
+        val action = intent.action ?: return null
+        val uri: Uri? = when (action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+            }
+            else -> null
+        }
+
+        if (uri == null) return null
+
+        // Persist permission if granted by Storage Access Framework
+        try {
+            if (uri.scheme == "content" && (intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
+                contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+        } catch (_: Exception) {}
+
+        var playablePath = uri.toString()
+        var title = uri.lastPathSegment?.substringAfterLast('/') ?: "Video"
+        var sizeBytes = 0L
+        val mimeType = intent.type ?: contentResolver.getType(uri) ?: "video/*"
+        val isNetwork = uri.scheme.equals("http", ignoreCase = true) ||
+            uri.scheme.equals("https", ignoreCase = true) ||
+            uri.scheme.equals("rtsp", ignoreCase = true)
+
+        if (uri.scheme.equals("file", ignoreCase = true)) {
+            val filePath = uri.path
+            if (!filePath.isNullOrBlank()) {
+                playablePath = filePath
+                val f = File(filePath)
+                title = f.nameWithoutExtension.ifBlank { f.name }
+                if (f.exists()) sizeBytes = f.length()
+            }
+        } else if (uri.scheme.equals("content", ignoreCase = true)) {
+            // Query display name, size, and optional real path from ContentResolver
+            try {
+                contentResolver.query(
+                    uri,
+                    arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                    null,
+                    null,
+                    null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (nameIdx >= 0) {
+                            val name = cursor.getString(nameIdx)
+                            if (!name.isNullOrBlank()) {
+                                title = name.substringBeforeLast('.').ifBlank { name }
+                            }
+                        }
+                        val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                            sizeBytes = cursor.getLong(sizeIdx)
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+
+            // If MediaStore exposes a directly readable path, prefer it; otherwise keep content:// (natively supported by media_kit via fd://)
+            try {
+                contentResolver.query(
+                    uri,
+                    arrayOf(MediaStore.Video.Media.DATA),
+                    null,
+                    null,
+                    null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val dataIdx = cursor.getColumnIndex(MediaStore.Video.Media.DATA)
+                        if (dataIdx >= 0) {
+                            val realPath = cursor.getString(dataIdx)
+                            if (!realPath.isNullOrBlank() && File(realPath).canRead()) {
+                                playablePath = realPath
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+
+        return mapOf(
+            "id" to playablePath,
+            "path" to playablePath,
+            "title" to title,
+            "folderName" to if (isNetwork) "Network Stream" else "External",
+            "folderPath" to "",
+            "duration" to 0L,
+            "size" to sizeBytes,
+            "width" to 0,
+            "height" to 0,
+            "mimeType" to mimeType,
+            "dateAdded" to (System.currentTimeMillis() / 1000L),
+            "isNetworkStream" to isNetwork
+        )
     }
 
     override fun onDestroy() {

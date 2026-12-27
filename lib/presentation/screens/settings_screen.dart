@@ -28,6 +28,19 @@ class SettingsScreen extends ConsumerWidget {
     }
   }
 
+  String _rotationLabel(AppLocalizations l10n, RotationMode mode) {
+    switch (mode) {
+      case RotationMode.autoSensor:
+        return l10n.t('rotation_auto');
+      case RotationMode.landscape:
+        return l10n.t('rotation_landscape');
+      case RotationMode.reverseLandscape:
+        return l10n.t('rotation_reverse_landscape');
+      case RotationMode.portrait:
+        return l10n.t('rotation_portrait');
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
@@ -149,6 +162,29 @@ class SettingsScreen extends ConsumerWidget {
                     onChanged: (m) {
                       if (m != null) {
                         notifier.update((s) => s.copyWith(defaultAspectRatio: m));
+                      }
+                    },
+                  ),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  title: Text(l10n.t('default_rotation')),
+                  trailing: DropdownButton<RotationMode>(
+                    value: settings.defaultRotationMode,
+                    underline: const SizedBox.shrink(),
+                    dropdownColor: MovixColors.surfaceElevated,
+                    items: RotationMode.values
+                        .map(
+                          (m) => DropdownMenuItem(
+                            value: m,
+                            child: Text(_rotationLabel(l10n, m)),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (m) {
+                      if (m != null) {
+                        notifier
+                            .update((s) => s.copyWith(defaultRotationMode: m));
                       }
                     },
                   ),

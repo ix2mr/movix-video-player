@@ -302,6 +302,10 @@ class MovixDatabase {
     final safeAspect = AspectRatioMode.values[
         aspectIdx.clamp(0, AspectRatioMode.values.length - 1)];
 
+    final rotIdx = int.tryParse(map['defaultRotationMode'] ?? '') ?? 0;
+    final safeRotation =
+        RotationMode.values[rotIdx.clamp(0, RotationMode.values.length - 1)];
+
     return AppSettings(
       localeCode: map['localeCode'] ?? 'ar',
       hardwareAcceleration: map['hardwareAcceleration'] != '0',
@@ -309,6 +313,7 @@ class MovixDatabase {
       cinemaModeDefault: map['cinemaModeDefault'] == '1',
       pauseOnHeadsetDisconnect: map['pauseOnHeadsetDisconnect'] != '0',
       defaultAspectRatio: safeAspect,
+      defaultRotationMode: safeRotation,
       subtitleSettings: SubtitleSettings(
         fontSize: double.tryParse(map['sub_fontSize'] ?? '') ?? 22.0,
         textColorValue: int.tryParse(map['sub_color'] ?? '') ?? 0xFFFFFFFF,
@@ -327,6 +332,7 @@ class MovixDatabase {
     await saveSetting(
         'pauseOnHeadsetDisconnect', s.pauseOnHeadsetDisconnect ? '1' : '0');
     await saveSetting('defaultAspectRatio', s.defaultAspectRatio.index.toString());
+    await saveSetting('defaultRotationMode', s.defaultRotationMode.index.toString());
     await saveSetting('sub_fontSize', s.subtitleSettings.fontSize.toString());
     await saveSetting('sub_color', s.subtitleSettings.textColorValue.toString());
     await saveSetting(

@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../core/localization/app_localizations.dart';
+import '../../core/platform/movix_native_bridge.dart';
 import '../../core/theme/movix_theme.dart';
 import '../widgets/movix_logo.dart';
 import 'main_shell_screen.dart';
+import 'player/video_player_screen.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -29,17 +31,37 @@ class _SplashScreenState extends State<SplashScreen>
     _opacity = CurvedAnimation(parent: _controller, curve: Curves.easeIn);
     _controller.forward();
 
-    Future<void>.delayed(const Duration(milliseconds: 1450), () {
-      if (!mounted) return;
+    _routeAfterInit();
+  }
+
+  Future<void> _routeAfterInit() async {
+    // If MOVIX was opened directly by tapping a video in File Manager / WhatsApp / Gallery,
+    // skip the splash delay and launch the cinema player immediately!
+    final externalVideo = await MovixNativeBridge.getInitialOpenedVideo();
+    if (!mounted) return;
+
+    if (externalVideo != null) {
       Navigator.of(context).pushReplacement(
-        PageRouteBuilder(
-          pageBuilder: (_, __, ___) => const MainShellScreen(),
-          transitionsBuilder: (_, anim, __, child) =>
-              FadeTransition(opacity: anim, child: child),
-          transitionDuration: const Duration(milliseconds: 420),
+        MaterialPageRoute(builder: (_) => const MainShellScreen()),
+      );
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => VideoPlayerScreen(video: externalVideo),
         ),
       );
-    });
+      return;
+    }
+
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(
+      PageRouteBuilder(
+        pageBuilder: (_, __, ___) => const MainShellScreen(),
+        transitionsBuilder: (_, anim, __, child) =>
+            FadeTransition(opacity: anim, child: child),
+        transitionDuration: const Duration(milliseconds: 380),
+      ),
+    );
   }
 
   @override
@@ -56,7 +78,6 @@ class _SplashScreenState extends State<SplashScreen>
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // Ambient Cinema Radial Glow
           Center(
             child: Container(
               width: 280,

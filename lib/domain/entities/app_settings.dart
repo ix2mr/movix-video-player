@@ -9,6 +9,13 @@ enum AspectRatioMode {
   cinema21x9,
 }
 
+enum RotationMode {
+  autoSensor,
+  landscape,
+  reverseLandscape,
+  portrait,
+}
+
 enum VideoSortOption {
   dateDesc,
   nameAsc,
@@ -127,6 +134,7 @@ class AppSettings {
   final bool cinemaModeDefault;
   final bool pauseOnHeadsetDisconnect;
   final AspectRatioMode defaultAspectRatio;
+  final RotationMode defaultRotationMode;
   final SubtitleSettings subtitleSettings;
 
   const AppSettings({
@@ -136,6 +144,7 @@ class AppSettings {
     this.cinemaModeDefault = false,
     this.pauseOnHeadsetDisconnect = true,
     this.defaultAspectRatio = AspectRatioMode.fit,
+    this.defaultRotationMode = RotationMode.autoSensor,
     this.subtitleSettings = const SubtitleSettings(),
   });
 
@@ -146,6 +155,7 @@ class AppSettings {
     bool? cinemaModeDefault,
     bool? pauseOnHeadsetDisconnect,
     AspectRatioMode? defaultAspectRatio,
+    RotationMode? defaultRotationMode,
     SubtitleSettings? subtitleSettings,
   }) {
     return AppSettings(
@@ -156,6 +166,7 @@ class AppSettings {
       pauseOnHeadsetDisconnect:
           pauseOnHeadsetDisconnect ?? this.pauseOnHeadsetDisconnect,
       defaultAspectRatio: defaultAspectRatio ?? this.defaultAspectRatio,
+      defaultRotationMode: defaultRotationMode ?? this.defaultRotationMode,
       subtitleSettings: subtitleSettings ?? this.subtitleSettings,
     );
   }

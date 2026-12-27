@@ -1,0 +1,11 @@
+# MOVIX Video Player ProGuard / R8 Rules
+-keep class io.flutter.** { *; }
+-keep class com.movix.movix_player.** { *; }
+-keep class com.alexmercerind.media_kit.** { *; }
+-keep class com.alexmercerind.mediakitandroidhelper.** { *; }
+-keep class com.tekartik.sqflite.** { *; }
+-keep class com.mr.flutter.plugin.filepicker.** { *; }
+-dontwarn io.flutter.**
+-dontwarn com.alexmercerind.**
+-dontwarn kotlin.**
+-dontwarn kotlinx.**

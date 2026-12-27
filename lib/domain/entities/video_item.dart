@@ -93,6 +93,7 @@ class VideoItem {
           ? DateTime.fromMillisecondsSinceEpoch(dateAddedSec * 1000)
           : DateTime.now(),
       thumbnailPath: map['thumbnailPath']?.toString(),
+      isNetworkStream: map['isNetworkStream'] == true,
     );
   }
 
